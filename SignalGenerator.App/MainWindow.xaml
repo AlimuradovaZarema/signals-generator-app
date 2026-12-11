@@ -2,17 +2,19 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
-        Title="Генератор сигналов" Height="720" Width="1100" MinHeight="600" MinWidth="900">
+        Title="Генератор сигналов" Height="820" Width="1180" MinHeight="650" MinWidth="980">
     <Grid Margin="10">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="3*"/>
-            <ColumnDefinition Width="360"/>
+            <ColumnDefinition Width="380"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <ScottPlot:WpfPlot x:Name="WpfPlot1" Grid.Row="0" Grid.Column="0" />
+
+        <ScottPlot:WpfPlot x:Name="WpfPlot1" Grid.Row="0" Grid.Column="0"/>
+
         <ScrollViewer Grid.Row="0" Grid.Column="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="12,0,0,0">
                 <TextBlock Text="Параметры дискретизации" FontWeight="Bold" FontSize="16" Margin="0,0,0,8"/>
@@ -20,37 +22,59 @@
                 <TextBox x:Name="DurationTextBox" Text="2" Margin="0,3,0,8"/>
                 <TextBlock Text="Частота дискретизации (Гц)"/>
                 <TextBox x:Name="SamplingRateTextBox" Text="100" Margin="0,3,0,12"/>
+
                 <TextBlock Text="Тип генератора" FontWeight="Bold"/>
-                <ComboBox x:Name="GeneratorComboBox" SelectedIndex="0" SelectionChanged="GeneratorComboBox_SelectionChanged" Margin="0,3,0,8">
-                    <ComboBoxItem Content="Синусоида"/>
-                    <ComboBoxItem Content="Линейный сигнал"/>
-                    <ComboBoxItem Content="Шум"/>
-                </ComboBox>
+                <ComboBox x:Name="SignalTypeComboBox"
+                          SelectionChanged="SignalTypeComboBox_SelectionChanged"
+                          Margin="0,3,0,8"/>
                 <StackPanel x:Name="SinePanel">
-                    <TextBlock Text="Период (с)"/><TextBox x:Name="PeriodTextBox" Text="1" Margin="0,3,0,7"/>
-                    <TextBlock Text="Фаза (с)"/><TextBox x:Name="PhaseTextBox" Text="0" Margin="0,3,0,7"/>
-                    <TextBlock Text="Амплитуда"/><TextBox x:Name="AmplitudeTextBox" Text="1" Margin="0,3,0,7"/>
+                    <TextBlock Text="Период (с)"/>
+                    <TextBox x:Name="PeriodTextBox" Text="1" Margin="0,3,0,7"/>
+                    <TextBlock Text="Фаза (с)"/>
+                    <TextBox x:Name="PhaseTextBox" Text="0" Margin="0,3,0,7"/>
+                    <TextBlock Text="Амплитуда"/>
+                    <TextBox x:Name="AmplitudeTextBox" Text="1" Margin="0,3,0,7"/>
                 </StackPanel>
                 <StackPanel x:Name="LinePanel" Visibility="Collapsed">
-                    <TextBlock Text="Коэффициент k"/><TextBox x:Name="KTextBox" Text="1" Margin="0,3,0,7"/>
-                    <TextBlock Text="Свободный член b"/><TextBox x:Name="BTextBox" Text="0" Margin="0,3,0,7"/>
+                    <TextBlock Text="Коэффициент k"/>
+                    <TextBox x:Name="KTextBox" Text="1" Margin="0,3,0,7"/>
+                    <TextBlock Text="Свободный член b"/>
+                    <TextBox x:Name="BTextBox" Text="0" Margin="0,3,0,7"/>
                 </StackPanel>
                 <StackPanel x:Name="NoisePanel" Visibility="Collapsed">
-                    <TextBlock Text="Диапазон шума"/><TextBox x:Name="NoiseRangeTextBox" Text="1" Margin="0,3,0,7"/>
+                    <TextBlock Text="Диапазон шума"/>
+                    <TextBox x:Name="NoiseRangeTextBox" Text="1" Margin="0,3,0,7"/>
                 </StackPanel>
-                <Button Content="Сгенерировать сигнал" Click="GenerateButton_Click" Margin="0,6,0,14" Padding="6"/>
+                <Button Content="Сгенерировать" Click="GenerateButton_Click" Margin="0,6,0,14" Padding="6"/>
+
                 <Separator Margin="0,0,0,10"/>
+                <TextBlock Text="Операции с кривыми" FontWeight="Bold" FontSize="16"/>
+                <TextBlock Text="Все операции сохраняют исходные кривые, кроме явно заменяющих последнюю кривую." 
+                           TextWrapping="Wrap" Margin="0,3,0,8"/>
+                <Button Content="Суммировать все кривые" Click="SumButton_Click" Padding="6" Margin="0,0,0,5"/>
+                <Button Content="Склеить все кривые" Click="ConcatButton_Click" Padding="6" Margin="0,0,0,8"/>
+                <TextBlock Text="Размер окна фильтра (нечётное число)"/>
+                <TextBox x:Name="FilterWindowTextBox" Text="3" Margin="0,3,0,5"/>
+                <Button Content="Фильтровать последнюю кривую" Click="FilterButton_Click" Padding="6" Margin="0,0,0,8"/>
+                <TextBlock Text="Новая частота (Гц)"/>
+                <TextBox x:Name="NewFrequencyTextBox" Text="200" Margin="0,3,0,5"/>
+                <Button Content="Изменить частоту последней кривой" Click="ResampleButton_Click" Padding="6" Margin="0,0,0,8"/>
+                <Button Content="Удалить последнюю кривую" Click="RemoveLastButton_Click" Padding="6" Margin="0,0,0,8"/>
+                <Button Content="Сохранить последний сигнал" Click="SaveSignalButton_Click" Padding="6"/>
+                <Button Content="Загрузить сигнал как новую кривую" Click="LoadSignalButton_Click" Margin="0,6,0,0" Padding="6"/>
+
+                <Separator Margin="0,12,0,10"/>
                 <TextBlock Text="Анализ пересечений порога" FontWeight="Bold" FontSize="16"/>
                 <TextBlock Text="Пороговое значение" Margin="0,8,0,0"/>
                 <TextBox x:Name="ThresholdTextBox" Text="0" Margin="0,3,0,8"/>
-                <Button Content="Найти маркеры" Click="AnalyzeButton_Click" Padding="6"/>
+                <Button Content="Найти пересечения" Click="AnalyzeButton_Click" Padding="6"/>
                 <TextBlock x:Name="MarkerSummaryText" Text="Маркеры не найдены" Margin="0,8,0,4" TextWrapping="Wrap"/>
                 <ListBox x:Name="MarkersListBox" Height="150" Margin="0,0,0,8"/>
-                <Button Content="Очистить анализ" Click="ClearAnalysisButton_Click" Padding="6"/>
-                <Button Content="Сохранить последний сигнал" Click="SaveSignalButton_Click" Margin="0,8,0,0" Padding="6"/>
-                <Button Content="Загрузить сигнал" Click="LoadSignalButton_Click" Margin="0,6,0,0" Padding="6"/>
+                <Button Content="Очистить маркеры" Click="ClearAnalysisButton_Click" Padding="6"/>
             </StackPanel>
         </ScrollViewer>
-        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="StatusText" Margin="0,8,0,0" Foreground="DimGray"/>
+
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="StatusText"
+                   Margin="0,8,0,0" Foreground="DimGray"/>
     </Grid>
 </Window>

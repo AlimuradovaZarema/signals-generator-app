@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using SignalProcessing.Core;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -10,182 +11,351 @@ namespace SignalGenerator.App
 {
     public partial class MainWindow : Window
     {
-        private SingleChannelSignal _currentSignal;
+        private readonly List<SingleChannelSignal> _signals = new List<SingleChannelSignal>();
         private ThresholdAnalyzer _analyzer;
         private CrossingCounterSubscriber _counter;
         private SignalJournalSubscriber _journal;
         private SignalMarkerRenderer _markerRenderer;
+        private SignalAnalysisResult _analysisResult;
 
         public MainWindow()
         {
             InitializeComponent();
-            _markerRenderer = new SignalMarkerRenderer(WpfPlot1);
-            InitializeAnalysis();
-        }
 
-        private void InitializeAnalysis()
-        {
+            SignalTypeComboBox.ItemsSource = Enum.GetValues(typeof(SignalType));
+            SignalTypeComboBox.SelectedItem = SignalType.Sine;
+
+            _markerRenderer = new SignalMarkerRenderer(WpfPlot1.Plot);
             _analyzer = new ThresholdAnalyzer();
             _counter = new CrossingCounterSubscriber();
             _journal = new SignalJournalSubscriber();
+
+            // Подписки создаются один раз и только в конструкторе окна.
+            _analyzer.MarkerDetected += ShowMarker;
+            _analyzer.MarkerDetected += AppendMarkerRow;
             _analyzer.MarkerDetected += _counter.OnMarkerDetected;
             _analyzer.MarkerDetected += _journal.OnMarkerDetected;
         }
 
-        private void GeneratorComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void SignalTypeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (SinePanel == null) return;
-            SinePanel.Visibility = GeneratorComboBox.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
-            LinePanel.Visibility = GeneratorComboBox.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-            NoisePanel.Visibility = GeneratorComboBox.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            if (SinePanel == null || SignalTypeComboBox.SelectedItem == null)
+                return;
+
+            SignalType type = (SignalType)SignalTypeComboBox.SelectedItem;
+            SinePanel.Visibility = type == SignalType.Sine ? Visibility.Visible : Visibility.Collapsed;
+            LinePanel.Visibility = type == SignalType.Line ? Visibility.Visible : Visibility.Collapsed;
+            NoisePanel.Visibility = type == SignalType.Noise ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private static float ReadFloat(TextBox box, string fieldName)
         {
             float value;
-            if (!float.TryParse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
-                float.IsNaN(value) || float.IsInfinity(value))
-                throw new ArgumentException("Введите корректное число: " + fieldName);
+            bool parsed = float.TryParse(box.Text, NumberStyles.Float,
+                CultureInfo.CurrentCulture, out value);
+
+            if (!parsed)
+                parsed = float.TryParse(box.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value);
+
+            if (!parsed || float.IsNaN(value) || float.IsInfinity(value))
+                throw new FormatException("Введите корректное конечное число: " + fieldName + ".");
+
             return value;
+        }
+
+        private GeneratorParameters ReadParameters(SignalType type)
+        {
+            switch (type)
+            {
+                case SignalType.Sine:
+                    return new SineParameters
+                    {
+                        Period = ReadFloat(PeriodTextBox, "период"),
+                        Phase = ReadFloat(PhaseTextBox, "фаза"),
+                        Amplitude = ReadFloat(AmplitudeTextBox, "амплитуда")
+                    };
+                case SignalType.Line:
+                    return new LineParameters
+                    {
+                        K = ReadFloat(KTextBox, "коэффициент k"),
+                        B = ReadFloat(BTextBox, "свободный член b")
+                    };
+                case SignalType.Noise:
+                    return new NoiseParameters
+                    {
+                        Range = ReadFloat(NoiseRangeTextBox, "диапазон шума")
+                    };
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(type), "Неизвестный тип сигнала.");
+            }
         }
 
         private void GenerateButton_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                var sampling = new SamplingParameters(
-                    ReadFloat(SamplingRateTextBox, "частота дискретизации"),
-                    ReadFloat(DurationTextBox, "длительность"));
-                GeneratorParameters parameters;
-                switch (GeneratorComboBox.SelectedIndex)
-                {
-                    case 0:
-                        parameters = new SineParameters {
-                            Period = ReadFloat(PeriodTextBox, "период"),
-                            Phase = ReadFloat(PhaseTextBox, "фаза"),
-                            Amplitude = ReadFloat(AmplitudeTextBox, "амплитуда")
-                        };
-                        break;
-                    case 1:
-                        parameters = new LineParameters {
-                            K = ReadFloat(KTextBox, "k"),
-                            B = ReadFloat(BTextBox, "b")
-                        };
-                        break;
-                    case 2:
-                        parameters = new NoiseParameters { Range = ReadFloat(NoiseRangeTextBox, "диапазон шума") };
-                        break;
-                    default:
-                        throw new InvalidOperationException("Выберите тип генератора.");
-                }
-
+                float samplingRate = ReadFloat(SamplingRateTextBox, "частота дискретизации");
+                float duration = ReadFloat(DurationTextBox, "длительность");
+                var sampling = new SamplingParameters(samplingRate, duration);
+                SignalType type = (SignalType)SignalTypeComboBox.SelectedItem;
+                GeneratorParameters parameters = ReadParameters(type);
                 ISignalGenerator generator = SignalGeneratorFactory.Create(parameters);
-                _currentSignal = generator.Generate(sampling);
-                ClearAnalysis();
-                DrawSignal();
-                StatusText.Text = "Создано отсчётов: " + _currentSignal.Data.Length;
+                AddSignal(generator.Generate(sampling));
+                StatusText.Text = "Добавлена кривая. Всего кривых: " + _signals.Count;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Ошибка генерации", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(ex.Message, "Ошибка генерации",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
-        private void DrawSignal()
+        private void AddSignal(SingleChannelSignal signal)
+        {
+            ClearAnalysis();
+            _signals.Add(signal);
+            DrawSignals();
+        }
+
+        private void DrawSignals()
         {
             WpfPlot1.Plot.Clear();
-            if (_currentSignal != null && _currentSignal.Data.Length > 0)
+
+            for (int signalIndex = 0; signalIndex < _signals.Count; signalIndex++)
             {
-                double[] xs = Enumerable.Range(0, _currentSignal.Data.Length)
-                    .Select(i => (double)i / _currentSignal.Frequency).ToArray();
-                double[] ys = _currentSignal.Data.Select(v => (double)v).ToArray();
-                WpfPlot1.Plot.Add.ScatterLine(xs, ys);
+                SingleChannelSignal signal = _signals[signalIndex];
+                if (signal.Data.Length == 0)
+                    continue;
+
+                double[] xs = Enumerable.Range(0, signal.Data.Length)
+                    .Select(i => (double)i / signal.Frequency).ToArray();
+                double[] ys = signal.Data.Select(value => (double)value).ToArray();
+                var curve = WpfPlot1.Plot.Add.ScatterLine(xs, ys);
+                curve.LegendText = "Сигнал " + (signalIndex + 1);
             }
+
             WpfPlot1.Plot.Axes.AutoScale();
             WpfPlot1.Refresh();
         }
 
-        private void AnalyzeButton_Click(object sender, RoutedEventArgs e)
+        private void SumButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentSignal == null)
-            {
-                MessageBox.Show("Сначала сгенерируйте или загрузите сигнал.", "Анализ");
-                return;
-            }
+            ApplyCurveOperation(() => SignalOperations.Sum(_signals));
+        }
+
+        private void ConcatButton_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyCurveOperation(() => SignalOperations.Concat(_signals));
+        }
+
+        private void ApplyCurveOperation(Func<SingleChannelSignal> operation)
+        {
             try
             {
-                ClearAnalysis();
-                float threshold = ReadFloat(ThresholdTextBox, "порог");
-                SignalAnalysisResult result = _analyzer.Analyze(_currentSignal, threshold);
-                _markerRenderer.Render(result);
-                foreach (SignalMarker marker in result.Markers)
-                {
-                    double time = (double)marker.SampleIndex / _currentSignal.Frequency;
-                    MarkersListBox.Items.Add(string.Format(CultureInfo.InvariantCulture,
-                        "{0}: t={1:F4} c, y={2:F4}", marker.Direction, time,
-                        _currentSignal.Data[marker.SampleIndex]));
-                }
-                MarkerSummaryText.Text = string.Format("Всего: {0}; вверх: {1}; вниз: {2}",
-                    result.Markers.Count, _counter.UpCount, _counter.DownCount);
-                WpfPlot1.Refresh();
-                StatusText.Text = "Анализ завершён.";
+                SingleChannelSignal result = operation();
+                AddSignal(result);
+                StatusText.Text = "Результат операции добавлен как новая кривая.";
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Ошибка анализа", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(ex.Message, "Ошибка операции",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+        }
+
+        private void FilterButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_signals.Count == 0)
+            {
+                MessageBox.Show("Сначала добавьте сигнал.", "Фильтрация");
+                return;
+            }
+
+            try
+            {
+                int windowSize;
+                if (!int.TryParse(FilterWindowTextBox.Text, NumberStyles.Integer,
+                    CultureInfo.CurrentCulture, out windowSize))
+                    throw new FormatException("Введите целый размер окна фильтра.");
+
+                SingleChannelSignal source = _signals[_signals.Count - 1];
+                float[] filtered = OfflineFilter.Filter(source.Data, windowSize);
+                ClearAnalysis();
+                _signals[_signals.Count - 1] =
+                    new SingleChannelSignal(filtered, source.Frequency);
+                DrawSignals();
+                StatusText.Text = "Последняя кривая отфильтрована.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Ошибка фильтрации",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void ResampleButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_signals.Count == 0)
+            {
+                MessageBox.Show("Сначала добавьте сигнал.", "Изменение частоты");
+                return;
+            }
+
+            try
+            {
+                float newFrequency = ReadFloat(NewFrequencyTextBox, "новая частота");
+                SingleChannelSignal source = _signals[_signals.Count - 1];
+                SingleChannelSignal resampled = Resampler.Resample(source, newFrequency);
+                ClearAnalysis();
+                _signals[_signals.Count - 1] = resampled;
+                DrawSignals();
+                StatusText.Text = "Частота последней кривой изменена.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Ошибка изменения частоты",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void RemoveLastButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_signals.Count == 0)
+                return;
+
+            ClearAnalysis();
+            _signals.RemoveAt(_signals.Count - 1);
+            DrawSignals();
+            StatusText.Text = "Последняя кривая удалена. Осталось: " + _signals.Count;
+        }
+
+        private void AnalyzeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_signals.Count == 0)
+            {
+                MessageBox.Show("Сначала добавьте или загрузите сигнал.", "Анализ");
+                return;
+            }
+
+            float threshold;
+            try
+            {
+                // Проверяем ввод до очистки: при ошибке прежняя разметка сохраняется.
+                threshold = ReadFloat(ThresholdTextBox, "порог");
+            }
+            catch (FormatException ex)
+            {
+                MessageBox.Show(ex.Message, "Некорректный порог",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            ClearAnalysis();
+            try
+            {
+                SingleChannelSignal signal = _signals[_signals.Count - 1];
+                _analysisResult = _analyzer.Analyze(signal, threshold);
+                MarkerSummaryText.Text = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "Найдено пересечений: {0}; вверх: {1}; вниз: {2}",
+                    _analysisResult.Markers.Count, _counter.UpCount, _counter.DownCount);
+                StatusText.Text = "Анализ последней кривой завершён.";
+            }
+            catch (ArgumentException ex)
+            {
+                ClearAnalysis();
+                MessageBox.Show(ex.Message, "Ошибка анализа",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
+            WpfPlot1.Refresh();
+        }
+
+        private void ShowMarker(object sender, MarkerDetectedEventArgs e)
+        {
+            _markerRenderer.AddMarker(e.Time, e.Value, e.Marker.Direction);
+        }
+
+        private void AppendMarkerRow(object sender, MarkerDetectedEventArgs e)
+        {
+            string direction = e.Marker.Direction == CrossingDirection.Up ? "вверх" : "вниз";
+            MarkersListBox.Items.Add(string.Format(
+                CultureInfo.CurrentCulture, "{0:F3} с; {1}; {2}",
+                e.Time, e.Value, direction));
         }
 
         private void ClearAnalysis()
         {
-            if (_analyzer != null)
-            {
-                _analyzer.MarkerDetected -= _counter.OnMarkerDetected;
-                _analyzer.MarkerDetected -= _journal.OnMarkerDetected;
-            }
             if (_markerRenderer != null)
-                _markerRenderer.Clear();
+                _markerRenderer.ClearMarkers();
+
             MarkersListBox.Items.Clear();
             MarkerSummaryText.Text = "Маркеры не найдены";
-            if (_counter != null) _counter.Reset();
-            if (_journal != null) _journal.Reset();
-            if (_analyzer != null)
-            {
-                _analyzer.MarkerDetected += _counter.OnMarkerDetected;
-                _analyzer.MarkerDetected += _journal.OnMarkerDetected;
-            }
-            if (WpfPlot1 != null) WpfPlot1.Refresh();
+            _analysisResult = null;
+
+            if (_counter != null)
+                _counter.Reset();
+            if (_journal != null)
+                _journal.Reset();
         }
 
         private void ClearAnalysisButton_Click(object sender, RoutedEventArgs e)
         {
             ClearAnalysis();
-            StatusText.Text = "Результаты анализа очищены.";
+            WpfPlot1.Refresh();
+            StatusText.Text = "Маркеры и результаты анализа очищены.";
         }
 
         private void SaveSignalButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentSignal == null) return;
-            var dialog = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv", FileName = "signal.csv" };
-            if (dialog.ShowDialog() == true)
-                SingleChannelSignalWriter.Write(_currentSignal, dialog.FileName);
-        }
+            if (_signals.Count == 0)
+            {
+                MessageBox.Show("Нет сигнала для сохранения.", "Сохранение");
+                return;
+            }
 
-        private void LoadSignalButton_Click(object sender, RoutedEventArgs e)
-        {
-            var dialog = new OpenFileDialog { Filter = "CSV (*.csv)|*.csv", CheckFileExists = true };
+            var dialog = new SaveFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = "signal.csv"
+            };
+
             if (dialog.ShowDialog() == true)
             {
                 try
                 {
-                    _currentSignal = SingleChannelSignalReader.Read(dialog.FileName);
-                    ClearAnalysis();
-                    DrawSignal();
-                    StatusText.Text = "Сигнал загружен. Отсчётов: " + _currentSignal.Data.Length;
+                    SingleChannelSignalWriter.Write(_signals[_signals.Count - 1], dialog.FileName);
+                    StatusText.Text = "Последний сигнал сохранён.";
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(ex.Message, "Ошибка загрузки", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(ex.Message, "Ошибка сохранения",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+        }
+
+        private void LoadSignalButton_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv",
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog() == true)
+            {
+                try
+                {
+                    SingleChannelSignal loaded = SingleChannelSignalReader.Read(dialog.FileName);
+                    AddSignal(loaded);
+                    StatusText.Text = "Сигнал загружен как новая кривая. Всего: " + _signals.Count;
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(ex.Message, "Ошибка загрузки",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
         }

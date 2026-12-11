@@ -28,8 +28,8 @@ namespace SignalGenerator.App
                 var line = _plot.Plot.Add.VerticalLine(time);
                 line.LineWidth = 2;
                 line.LineColor = marker.Direction == CrossingDirection.Up
-                    ? ScottPlot.Colors.Green
-                    : ScottPlot.Colors.Red;
+                    ? ScottPlot.Color.FromHex("#00AA00")
+                    : ScottPlot.Color.FromHex("#FF0000");
                 _lines.Add(line);
             }
             _plot.Refresh();

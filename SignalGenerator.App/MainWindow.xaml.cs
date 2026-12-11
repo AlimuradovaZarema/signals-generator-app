@@ -14,12 +14,12 @@ namespace SignalGenerator.App
         private ThresholdAnalyzer _analyzer;
         private CrossingCounterSubscriber _counter;
         private SignalJournalSubscriber _journal;
-        private readonly System.Collections.Generic.List<ScottPlot.Plottables.VerticalLine> _markerLines =
-            new System.Collections.Generic.List<ScottPlot.Plottables.VerticalLine>();
+        private SignalMarkerRenderer _markerRenderer;
 
         public MainWindow()
         {
             InitializeComponent();
+            _markerRenderer = new SignalMarkerRenderer(WpfPlot1);
             InitializeAnalysis();
         }
 
@@ -117,13 +117,10 @@ namespace SignalGenerator.App
                 ClearAnalysis();
                 float threshold = ReadFloat(ThresholdTextBox, "порог");
                 SignalAnalysisResult result = _analyzer.Analyze(_currentSignal, threshold);
+                _markerRenderer.Render(result);
                 foreach (SignalMarker marker in result.Markers)
                 {
                     double time = (double)marker.SampleIndex / _currentSignal.Frequency;
-                    var line = WpfPlot1.Plot.Add.VerticalLine(time);
-                    line.LineColor = marker.Direction == CrossingDirection.Up
-                        ? ScottPlot.Colors.Green : ScottPlot.Colors.Red;
-                    _markerLines.Add(line);
                     MarkersListBox.Items.Add(string.Format(CultureInfo.InvariantCulture,
                         "{0}: t={1:F4} c, y={2:F4}", marker.Direction, time,
                         _currentSignal.Data[marker.SampleIndex]));
@@ -146,9 +143,8 @@ namespace SignalGenerator.App
                 _analyzer.MarkerDetected -= _counter.OnMarkerDetected;
                 _analyzer.MarkerDetected -= _journal.OnMarkerDetected;
             }
-            foreach (var line in _markerLines)
-                WpfPlot1.Plot.Remove(line);
-            _markerLines.Clear();
+            if (_markerRenderer != null)
+                _markerRenderer.Clear();
             MarkersListBox.Items.Clear();
             MarkerSummaryText.Text = "Маркеры не найдены";
             if (_counter != null) _counter.Reset();

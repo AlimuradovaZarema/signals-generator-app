@@ -20,13 +20,13 @@ https://github.com/AlimuradovaZarema/signals-core
 Оба репозитория необходимо клонировать в один родительский каталог рядом друг с другом, сохранив имена папок:
 
 ```text
-D:\\<рабочий каталог>\\
-├── signals-core\\
-└── signals-generator-app\\
+D:/<рабочий каталог>/
+├── signals-core/
+└── signals-generator-app/
 ```
 
 Решение `SignalGenerator.sln` ссылается на проект библиотеки по относительному пути
-`..\\signals-core\\SignalProcessing.Core\\SignalProcessing.Core.csproj`.
+`../signals-core/SignalProcessing.Core/SignalProcessing.Core.csproj`.
 Если переименовать папку репозитория или расположить репозитории не рядом, Visual Studio не найдёт проект `SignalProcessing.Core`, и решение не откроется корректно.
 
 ## Сборка и запуск
